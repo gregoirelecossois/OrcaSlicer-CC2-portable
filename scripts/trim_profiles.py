@@ -16,6 +16,10 @@ portable/cc2-settings.json:
                            (filament_vendor value, e.g. "Generic"); empty = all.
 
 The presets the kept ones inherit from are always kept.
+
+Since 2.5, OrcaSlicer ships each vendor as one compiled <vendor>.opc file
+(see opc.py), which cannot be edited: with those, whole vendors are removed,
+but "printer_presets_only" and "filament_library_brands" have no effect.
 """
 
 import argparse
@@ -42,13 +46,29 @@ def load_json(path):
         return json.load(f)
 
 
-def vendor_names(profiles_dir):
+def json_vendor_names(profiles_dir):
     # A vendor is a <name>.json index next to a <name>/ folder; other files
     # (blacklist.json, hotend.stl...) are not vendors and are left alone.
-    return sorted(
+    return {
         name[:-5] for name in os.listdir(profiles_dir)
         if name.endswith(".json") and os.path.isdir(os.path.join(profiles_dir, name[:-5]))
-    )
+    }
+
+
+def opc_vendor_names(profiles_dir):
+    # OrcaSlicer 2.5+: a compiled <name>.opc, with an optional <name>/ folder
+    # of pictures and bed models.
+    return {name[:-4] for name in os.listdir(profiles_dir) if name.endswith(".opc")}
+
+
+def remove_vendor(profiles_dir, vendor):
+    for ext in (".json", ".opc"):
+        path = os.path.join(profiles_dir, vendor + ext)
+        if os.path.isfile(path):
+            os.remove(path)
+    folder = os.path.join(profiles_dir, vendor)
+    if os.path.isdir(folder):
+        shutil.rmtree(folder)
 
 
 class Vendor:
@@ -165,7 +185,9 @@ def main():
     brands = settings.get("filament_library_brands", [])
     printer_only = settings.get("printer_presets_only", False)
 
-    available = vendor_names(args.profiles)
+    json_vendors = json_vendor_names(args.profiles)
+    opc_vendors = opc_vendor_names(args.profiles)
+    available = sorted(json_vendors | opc_vendors)
     kept_vendors = list(dict.fromkeys(ALWAYS_KEPT + wanted)) if wanted else available
     if settings["vendor"] not in kept_vendors:
         fail(f'"{settings["vendor"]}" doit figurer dans "profile_vendors".')
@@ -175,8 +197,16 @@ def main():
 
     removed_vendors = [v for v in available if v not in kept_vendors]
     for vendor in removed_vendors:
-        os.remove(os.path.join(args.profiles, vendor + ".json"))
-        shutil.rmtree(os.path.join(args.profiles, vendor))
+        remove_vendor(args.profiles, vendor)
+
+    compiled = [v for v in kept_vendors if v not in json_vendors]
+    if compiled:
+        print(f"{len(removed_vendors)} marques retirées, conservées : {', '.join(kept_vendors)}")
+        if printer_only or brands:
+            print(f"::notice::Profils compilés (.opc) pour {', '.join(compiled)} : "
+                  "seules les marques entières sont retirées, "
+                  "printer_presets_only et filament_library_brands sont sans effet.")
+        return
 
     profiles = Profiles(args.profiles, kept_vendors)
     library = profiles.library

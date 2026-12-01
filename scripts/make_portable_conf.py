@@ -18,6 +18,8 @@ import json
 import os
 import sys
 
+import opc
+
 
 def fail(message):
     print(f"::error::{message}", file=sys.stderr)
@@ -55,6 +57,38 @@ class VendorProfiles:
         if preset is None:
             fail(f'{what} "{name}" introuvable dans les profils {self.vendor} de cette version d\'OrcaSlicer.')
         return preset
+
+
+def check_opc_names(profiles_dir, vendor, model, nozzles, print_profile, filaments):
+    """Check the preset names against <vendor>.opc; returns the model's default materials.
+
+    The presets cannot be read from an .opc file, so their compatibility with
+    the printer is not checked, and an empty "print_profile" stays empty
+    (OrcaSlicer then picks the printer's default one).
+    """
+    profiles = opc.read(os.path.join(profiles_dir, vendor + ".opc"))
+    if profiles is None:
+        warn(f"Format de {vendor}.opc non reconnu : noms de profils non vérifiés.")
+        return []
+    library = opc.read(os.path.join(profiles_dir, "OrcaFilamentLibrary.opc"))
+    known_filaments = profiles.names("filament") | (library.names("filament") if library else set())
+
+    machines = profiles.names("machine")
+    for nozzle in nozzles:
+        if f"{model} {nozzle} nozzle" not in machines:
+            fail(f'Imprimante "{model} {nozzle} nozzle" introuvable dans les profils {vendor} de cette version d\'OrcaSlicer.')
+    if print_profile and print_profile not in profiles.names("process"):
+        fail(f'Réglage d\'impression "{print_profile}" introuvable dans les profils {vendor} de cette version d\'OrcaSlicer.')
+    for name in filaments:
+        if name not in known_filaments:
+            fail(f'Filament "{name}" introuvable dans les profils de cette version d\'OrcaSlicer.')
+
+    model_info = profiles.model(model)
+    if model_info is None:
+        warn(f'Modèle "{model}" non lu dans {vendor}.opc : filaments recommandés par {vendor} non ajoutés.')
+        return []
+    print(f"Profils {vendor}.opc : noms vérifiés (compatibilité avec la buse non vérifiable).")
+    return model_info["default_materials"]
 
 
 def check_compatible(preset, machine, what):
@@ -116,10 +150,12 @@ def main():
         # Show every filament Elegoo recommends for this printer, as the setup wizard does.
         defaults = [m for m in model_preset.get("default_materials", "").split(";") if m]
         visible_filaments = defaults + visible_filaments
+    elif os.path.isfile(os.path.join(profiles_dir, vendor + ".opc")):
+        # OrcaSlicer 2.5+: compiled profiles, only the names can be checked.
+        visible_filaments = check_opc_names(profiles_dir, vendor, model, nozzles, print_profile,
+                                            visible_filaments) + visible_filaments
     else:
-        # Newer builds may ship vendor profiles as caches only; the names
-        # cannot be checked then, OrcaSlicer falls back to defaults if wrong.
-        warn(f"{vendor}.json absent de {profiles_dir} : noms de profils non vérifiés.")
+        warn(f"Ni {vendor}.json ni {vendor}.opc dans {profiles_dir} : noms de profils non vérifiés.")
 
     # De-duplicate while keeping order.
     visible_filaments = list(dict.fromkeys(visible_filaments))

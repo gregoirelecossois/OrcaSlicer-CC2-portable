@@ -64,12 +64,14 @@ Le script `scripts/trim_profiles.py` ne garde que :
 
 Les profils dont les profils gardés héritent sont toujours conservés. Avec les réglages par défaut, OrcaSlicer charge environ 250 profils au démarrage au lieu de 1 160, et la fenêtre des filaments lit environ 180 fichiers au lieu de 8 000.
 
+Depuis la version 2.5, OrcaSlicer livre chaque marque sous forme d'un seul fichier compilé `<marque>.opc` au lieu de fichiers JSON. Ce format n'est pas documenté et ne peut pas être modifié : le script retire alors les autres marques entières (72 marques → 3), mais `printer_presets_only` et `filament_library_brands` sont sans effet. Le workflow le signale par une note.
+
 `sync_system_preset` est désactivé dans `app` : sinon, OrcaSlicer pourrait retélécharger par internet des profils Elegoo complets.
 
 ## Limites
 
 - **Windows x64 uniquement.** Sous Linux, l'AppImage ne détecte pas de `data_dir` à côté d'elle ; il faudrait la lancer avec `--datadir`. Sous macOS, Gatekeeper complique la distribution.
-- Si une future version d'OrcaSlicer ne fournit plus ses profils au format JSON, les noms ne peuvent plus être vérifiés. Le workflow affiche alors un avertissement.
+- Avec les profils compilés `.opc` d'OrcaSlicer 2.5+, `scripts/opc.py` relit les noms des profils dans le fichier binaire : un nom inconnu fait toujours échouer la construction, mais la compatibilité d'un profil avec la buse choisie n'est plus vérifiée. Si une version future change ce format, les noms ne sont plus vérifiés et le workflow affiche un avertissement.
 
 ## Licence
 
